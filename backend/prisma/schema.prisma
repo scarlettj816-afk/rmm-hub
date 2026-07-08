@@ -1,0 +1,217 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// SQLite: zero install, zero background service, just a file on disk.
+// No Docker, no Postgres, no separate database server needed at all.
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// SQLite has no native enum type, so role/status fields below are plain
+// strings. Validity is enforced at the API boundary (class-validator
+// @IsEnum on DTOs) and by only ever assigning known literal values in
+// service code - functionally equivalent, just without a DB-level CHECK.
+
+// ---- Tenancy ----
+// Organization = your MSP account (the tenant boundary).
+// Customer     = one of YOUR clients, managed inside your organization.
+// Device       = a monitored endpoint, always owned by exactly one Customer.
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  users                 User[]
+  customers             Customer[]
+  auditLogs             AuditLog[]
+  uploadedFiles         UploadedFile[]
+  deployments           Deployment[]
+  screenConnectSettings ScreenConnectSettings?
+}
+
+model User {
+  id             String       @id @default(uuid())
+  email          String       @unique
+  passwordHash   String
+  role           String       @default("TECHNICIAN") // ADMIN | TECHNICIAN | READONLY
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  createdAt      DateTime     @default(now())
+
+  auditLogs AuditLog[]
+  commands  Command[]
+}
+
+model Customer {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  createdAt      DateTime     @default(now())
+
+  devices     Device[]
+  agentTokens AgentToken[]
+
+  @@index([organizationId])
+}
+
+// Embedded into a downloaded installer at build time; presented once at
+// agent registration, then never needed again (the agent gets its own
+// per-device API key back).
+model AgentToken {
+  id         String   @id @default(uuid())
+  token      String   @unique
+  label      String?
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+  createdAt  DateTime @default(now())
+  revoked    Boolean  @default(false)
+
+  @@index([customerId])
+}
+
+model Device {
+  id         String   @id @default(uuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+
+  hostname     String
+  apiKey       String  @unique
+  os           String?
+  osVersion    String?
+  loggedInUser String?
+
+  cpu          String?
+  cpuUsagePct  Float?
+  ramTotalMb   Int?
+  ramUsagePct  Float?
+  diskTotalGb  Float?
+  diskUsagePct Float?
+
+  localIp             String?
+  publicIp            String?
+  macAddress          String?
+  agentVersion        String?
+  uptimeSeconds       Int?
+  windowsUpdateStatus String?
+
+  status     String    @default("UNKNOWN") // ONLINE | OFFLINE | UNKNOWN
+  lastSeenAt DateTime?
+
+  screenConnectSessionId String?
+  screenConnectGroupPath String? @default("All Machines")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  commands          Command[]
+  alerts            Alert[]
+  deploymentTargets DeploymentTarget[]
+
+  @@index([customerId])
+}
+
+model Command {
+  id       String @id @default(uuid())
+  deviceId String
+  device   Device @relation(fields: [deviceId], references: [id])
+
+  shell  String // CMD | POWERSHELL
+  script String
+  status String @default("PENDING") // PENDING | RUNNING | COMPLETED | FAILED | TIMED_OUT
+
+  output   String?
+  exitCode Int?
+
+  issuedByUserId String?
+  issuedByUser   User?   @relation(fields: [issuedByUserId], references: [id])
+
+  createdAt   DateTime  @default(now())
+  startedAt   DateTime?
+  completedAt DateTime?
+
+  deploymentTarget DeploymentTarget?
+
+  @@index([deviceId, status])
+}
+
+model Alert {
+  id         String    @id @default(uuid())
+  deviceId   String
+  device     Device    @relation(fields: [deviceId], references: [id])
+  type       String // CPU | RAM | DISK | OFFLINE
+  severity   String // WARNING | CRITICAL
+  status     String    @default("OPEN") // OPEN | ACKNOWLEDGED | RESOLVED
+  message    String
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+
+  @@index([deviceId, status])
+}
+
+model AuditLog {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id])
+  action         String
+  target         String?
+  metadata       String?
+  ipAddress      String?
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+}
+
+// One row per organization. apiKeyEncrypted is AES-256-GCM ciphertext
+// (see src/crypto/secret-box.ts) - never stored in plaintext.
+model ScreenConnectSettings {
+  id              String       @id @default(uuid())
+  organizationId  String       @unique
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  baseUrl         String
+  apiKeyEncrypted String?
+  updatedAt       DateTime     @updatedAt
+}
+
+model UploadedFile {
+  id               String       @id @default(uuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id])
+  filename         String
+  storagePath      String
+  sizeBytes        Int
+  uploadedByUserId String?
+  createdAt        DateTime     @default(now())
+
+  deployments Deployment[]
+}
+
+model Deployment {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  uploadedFileId String
+  uploadedFile   UploadedFile @relation(fields: [uploadedFileId], references: [id])
+  installArgs    String?
+  status         String       @default("PENDING") // PENDING | RUNNING | COMPLETED | FAILED | PARTIAL
+  createdAt      DateTime     @default(now())
+
+  targets DeploymentTarget[]
+}
+
+model DeploymentTarget {
+  id           String     @id @default(uuid())
+  deploymentId String
+  deployment   Deployment @relation(fields: [deploymentId], references: [id])
+  deviceId     String
+  device       Device     @relation(fields: [deviceId], references: [id])
+  commandId    String?    @unique
+  command      Command?   @relation(fields: [commandId], references: [id])
+  status       String     @default("PENDING")
+
+  @@index([deploymentId])
+}

@@ -1,0 +1,47 @@
+name: Build Windows Agent Installer
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'agent/**'
+      - '.github/workflows/agent.yml'
+  workflow_dispatch: {}
+
+jobs:
+  build-agent:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Build agent binary
+        run: go build -o rmm-agent.exe .
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y
+
+      - name: Build installer
+        shell: cmd
+        run: '"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rmm-agent-installer
+          path: agent/dist/rmm-agent-installer.exe
+          retention-days: 90
+
+      # To auto-deploy this into the running backend, add a step here that
+      # scp's/copies the artifact into backend/dist-agent/ on your server
+      # and restarts the backend container - left out because that requires
+      # your server's SSH details as repo secrets, which is environment-
+      # specific and shouldn't be guessed at.

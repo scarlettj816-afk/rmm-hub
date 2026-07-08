@@ -1,0 +1,5 @@
+Build agent/rmm-agent-installer.exe (see agent/README.md) and place it in
+this folder as: rmm-agent-installer.exe
+
+Until that file exists here, the dashboard's "Download Agent" button will
+return a clear error explaining this, instead of a broken download.

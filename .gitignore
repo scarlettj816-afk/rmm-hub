@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.next/
+*.log
+.env
+.env.local
+backend/dist-agent/*.exe
+backend/*.db
+backend/*.db-journal
+backend/data-uploads/*
+!backend/data-uploads/.gitkeep
+agent/rmm-agent.exe
+agent/dist/
+logs/*.log
