@@ -28,7 +28,7 @@ const AgentVersion = "1.1.0"
 // InstallTokenPlaceholder is a fixed-length string that the backend
 // binary-patches at download time (see backend/src/installer/installer.service.ts)
 // to embed a real, per-customer install token into this compiled binary.
-const InstallTokenPlaceholder = "RMM_INSTALL_TOKEN_PLACEHOLDER__" + "00000000000000000000000000000000"
+const InstallTokenPlaceholder = "27f1ae0c-faf1-438e-a61e-69d1b1e43c7b" + "00000000000000000000000000000000"
 
 func installToken() string {
 	return strings.TrimRight(InstallTokenPlaceholder, "\x00")
